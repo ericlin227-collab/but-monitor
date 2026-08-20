@@ -1,3 +1,4 @@
+import os
 import time
 import requests
 import pandas as pd
@@ -5,7 +6,7 @@ import yfinance as yf
 from threading import Thread
 from flask import Flask
 
-# 建立 Flask 服務，讓 Render 認定此為運作中的 Web Service
+# 建立 Flask 服務
 app = Flask('')
 
 @app.route('/')
@@ -13,7 +14,9 @@ def home():
     return "BTC Monitor is running!"
 
 def run_flask():
-    app.run(host='0.0.0.0', port=8080)
+    # 自動讀取 Render 環境變數的 PORT，若無則預設 10000
+    port = int(os.environ.get("PORT", 10000))
+    app.run(host='0.0.0.0', port=port)
 
 # ================= 你的 Telegram 資訊 =================
 TELEGRAM_TOKEN = "8981169080:AAFuLtc4Ex-4QMyxAaTDFpfHHqi0nS_RtD4"
