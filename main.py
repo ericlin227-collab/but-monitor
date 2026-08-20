@@ -13,6 +13,12 @@ app = Flask('')
 def home():
     return "BTC Monitor is running!"
 
+
+@app.route('/test')
+def test():
+    send_tg_alert("🧪 *【系統測試通知】*\n\nRender 與 Telegram 連線正常，雲端監控運作中！")
+    return "Test alert sent!"
+
 def run_flask():
     # 自動讀取 Render 環境變數的 PORT，若無則預設 10000
     port = int(os.environ.get("PORT", 10000))
