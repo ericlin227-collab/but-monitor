@@ -3,11 +3,13 @@ import time
 import requests
 import pandas as pd
 import yfinance as yf
+from datetime import datetime
+import pytz
 from threading import Thread
 from flask import Flask
 
 # ==========================================
-# 1. 建立 Flask 輕量服務 (供 Render / Keep Alive 使用)
+# 1. 建立 Flask 輕量服務
 # ==========================================
 app = Flask('')
 
@@ -31,7 +33,6 @@ TG_BOT_TOKEN = os.environ.get('TG_BOT_TOKEN', '你的_BOT_TOKEN')
 TG_CHAT_ID = os.environ.get('TG_CHAT_ID', '你的_CHAT_ID')
 
 def send_tg_alert(message):
-    """發送 Telegram 訊息"""
     url = f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage"
     payload = {
         "chat_id": TG_CHAT_ID,
@@ -39,25 +40,45 @@ def send_tg_alert(message):
         "parse_mode": "Markdown"
     }
     try:
-        response = requests.post(url, json=payload, timeout=10)
-        if response.status_code != 200:
-            print(f"Telegram 發送失敗: {response.text}")
+        requests.post(url, json=payload, timeout=10)
     except Exception as e:
         print(f"Telegram 發送異常: {str(e)}")
 
 # ==========================================
-# 3. SMC 策略核心與監控邏輯
+# 3. 每日 08:00 心跳回報 (Heartbeat)
+# ==========================================
+last_daily_report_date = None
+
+def check_daily_heartbeat():
+    global last_daily_report_date
+    tz = pytz.timezone('Asia/Taipei')
+    now = datetime.now(tz)
+    
+    # 判斷是否為早上 8 點且今天尚未發送過
+    if now.hour == 8 and last_daily_report_date != now.date():
+        try:
+            df = yf.download('BTC-USD', interval='5m', period='1d', progress=False)
+            current_price = df.iloc[-1]['Close']
+            msg = (
+                f"🟢 *【系統健康回報】*\n\n"
+                f"⏰ 時間：`{now.strftime('%Y-%m-%d %H:%M:%S')}`\n"
+                f"📊 當前 BTC 價格：`{current_price:.2f} USDT`\n"
+                f"✅ 監控機器人運作中，系統非常健康！"
+            )
+            send_tg_alert(msg)
+            last_daily_report_date = now.date()
+        except Exception as e:
+            print(f"每日回報觸發失敗: {str(e)}")
+
+# ==========================================
+# 4. SMC 策略核心與監控邏輯
 # ==========================================
 def check_smc_signal():
-    """抓取 BTC 數據並計算 SMC 訊號"""
     try:
-        # 抓取最近的 BTC-USD 15M K 線資料
         df = yf.download('BTC-USD', interval='15m', period='3d', progress=False)
         if df.empty:
-            print("無法取得 K 線資料")
             return
 
-        # 整理欄位名稱
         if isinstance(df.columns, pd.MultiIndex):
             df.columns = [col[0].lower() for col in df.columns]
         else:
@@ -67,10 +88,8 @@ def check_smc_signal():
         if n < 5:
             return
 
-        # 以最新完成的 K 線進行運算 (索引 i)
         i = n - 2 
 
-        # 計算條件判斷
         prev_low = df.iloc[i-2]['low']
         swept_ssl = df.iloc[i-1]['low'] < prev_low
         is_uptrend = df.iloc[i-1]['close'] > df.iloc[i-1]['open']
@@ -85,13 +104,10 @@ def check_smc_signal():
                 sl = sweep_low
                 risk = entry - sl
 
-                # --------------------------------------------------
-                # 防錯過濾邏輯：過濾微小震動雜訊
-                # --------------------------------------------------
                 if risk > 0:
-                    # 防錯衛兵：止損距離小於 $50 美金視為微小震動雜訊，不發送通知
+                    # 防錯衛兵：止損距離小於 $50 美金視為微小震動雜訊
                     if risk < 50:
-                        print(f"⚠️ 訊號過濾：止損距離僅 ${risk:.2f} USDT，屬微小震動雜訊，不發送通知。")
+                        print(f"⚠️ 訊號過濾：止損距離僅 ${risk:.2f} USDT，不發送通知。")
                     else:
                         tp1 = entry + risk
                         tp2 = entry + (risk * 2.0)
@@ -104,28 +120,21 @@ def check_smc_signal():
                             f"🏆 *TP2 (1:2 止盈)*: `{tp2:.2f}`\n\n"
                             f"📱 請開啟 TradingView 確認圖表後於交易所掛單！"
                         )
-
-                        print("發現符合模型訊號，發送推播中...")
                         send_tg_alert(msg)
 
     except Exception as e:
         print(f"計算訊號時發生錯誤: {str(e)}")
 
 def monitor_loop():
-    """主循環：每 5 分鐘掃描一次"""
-    print("🟢 監控模型已成功啟動！（每 5 分鐘自動掃描一次）")
+    print("🟢 監控模型已成功啟動！（包含每日 08:00 健康檢查）")
     while True:
         try:
-            check_smc_signal()
+            check_daily_heartbeat()  # 檢查是否需要發送 08:00 心跳通知
+            check_smc_signal()       # 檢查 SMC 交易訊號
         except Exception as e:
             print(f"掃描異常: {str(e)}")
-        time.sleep(300)  # 每 300 秒 (5分鐘) 執行一次
+        time.sleep(300)
 
-# ==========================================
-# 4. 程式啟動入口
-# ==========================================
 if __name__ == "__main__":
-    # 啟動背景 Flask 服務
     Thread(target=run_flask).start()
-    # 啟動主監控循環
     monitor_loop()
