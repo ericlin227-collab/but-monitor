@@ -15,7 +15,7 @@ TIMEFRAME = "15m"
 
 last_alert_candle_time = None
 
-# ================= Web 伺服器 (讓 Render 判定 Alive 且不崩潰) =================
+# ================= Web 伺服器 (保持 Render 存活) =================
 app = Flask(__name__)
 
 @app.route('/')
@@ -102,14 +102,14 @@ def check_signal():
 # ================= 主監控迴圈 =================
 def monitor_loop():
     print("🚀 BTC 15M SMC 監控系統正式啟動...")
-    send_telegram_message("🧪 <b>【系統測試通知】</b>\n已回復至最原始 yfinance 版本，系統正常運作中！")
+    # 只要程式一啟動，這行就會直接傳 Telegram 訊息！
+    send_telegram_message("🧪 <b>【系統測試通知】</b>\n機器人已重新啟動，Telegram 連線完全正常！")
     
     while True:
         try:
             check_signal()
         except Exception as e:
             print(f"❌ 主迴圈捕獲異常: {e}")
-        
         time.sleep(30)
 
 if __name__ == "__main__":
