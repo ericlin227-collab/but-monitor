@@ -86,6 +86,8 @@ def check_signal():
 # ================= 主監控迴圈 =================
 def monitor_loop():
     print("🚀 BTC 15M SMC 監控系統正式啟動...")
+    # 啟動時立即發送一則測試訊息
+    send_telegram_message("🧪 <b>【系統測試通知】</b>\nBTC 15M SMC 盯盤機器人已啟動，Telegram 通知功能完全正常！")
     
     while True:
         try:
