@@ -3,6 +3,8 @@ import time
 import requests
 import pandas as pd
 import ccxt
+from threading import Thread
+from flask import Flask
 
 # ================= 配置區域 =================
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
@@ -13,6 +15,17 @@ SYMBOL = 'BTC/USDT:USDT'
 TIMEFRAME = '15m'
 
 last_alert_candle_time = None
+
+# ================= Web 伺服器 (讓 Render 判定 Alive) =================
+app = Flask(__name__)
+
+@app.route('/')
+def home():
+    return "BTC 15M SMC Monitor is running!"
+
+def run_flask():
+    port = int(os.environ.get("PORT", 10000))
+    app.run(host="0.0.0.0", port=port)
 
 # ================= 訊息推播 =================
 def send_telegram_message(message):
@@ -41,14 +54,12 @@ def check_signal():
         if n < 5:
             return
 
-        # 以倒數第 2 根（剛走完收盤的 K 線）進行運算
         i = n - 2
         candle_time = df.iloc[i]['timestamp']
 
         if last_alert_candle_time == candle_time:
             return
 
-        # 核心條件判斷
         swept_ssl = df.iloc[i-1]['low'] < df.iloc[i-2]['low']
         is_uptrend = df.iloc[i-1]['close'] > df.iloc[i-1]['open']
         is_bullish = df.iloc[i]['close'] > df.iloc[i]['open']
@@ -58,12 +69,10 @@ def check_signal():
             c1_high = df.iloc[i-1]['high']
             c3_low = df.iloc[i+1 if i+1 < n else i]['low']
             
-            # FVG 缺口檢查與進場點計算
             if c3_low > c1_high:
                 entry = (c3_low + c1_high) / 2.0
                 risk = entry - sl
                 
-                # 至少美金 $50 的風險距離才觸發
                 if risk >= 50:
                     tp1 = entry + risk
                     tp2 = entry + (risk * 2)
@@ -86,8 +95,7 @@ def check_signal():
 # ================= 主監控迴圈 =================
 def monitor_loop():
     print("🚀 BTC 15M SMC 監控系統正式啟動...")
-    # 啟動時立即發送一則測試訊息
-    send_telegram_message("🧪 <b>【系統測試通知】</b>\nBTC 15M SMC 盯盤機器人已啟動，Telegram 通知功能完全正常！")
+    send_telegram_message("🧪 <b>【系統測試通知】</b>\nBTC 15M SMC 盯盤機器人已重新部署，Telegram 通知功能完全正常！")
     
     while True:
         try:
@@ -95,7 +103,11 @@ def monitor_loop():
         except Exception as e:
             print(f"❌ 主迴圈捕獲異常: {e}")
         
-        time.sleep(30)  # 每 30 秒輪詢一次
+        time.sleep(30)
 
 if __name__ == "__main__":
-    monitor_loop()
+    t = Thread(target=monitor_loop)
+    t.daemon = True
+    t.start()
+    
+    run_flask()
