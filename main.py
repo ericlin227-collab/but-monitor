@@ -15,17 +15,6 @@ TIMEFRAME = "15m"
 
 last_alert_candle_time = None
 
-# ================= Web 伺服器 (保持 Render 存活) =================
-app = Flask(__name__)
-
-@app.route('/')
-def home():
-    return "BTC 15M SMC Monitor is running!"
-
-def run_flask():
-    port = int(os.environ.get("PORT", 10000))
-    app.run(host="0.0.0.0", port=port)
-
 # ================= 訊息推播 =================
 def send_telegram_message(message):
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
@@ -102,8 +91,7 @@ def check_signal():
 # ================= 主監控迴圈 =================
 def monitor_loop():
     print("🚀 BTC 15M SMC 監控系統正式啟動...")
-    # 只要程式一啟動，這行就會直接傳 Telegram 訊息！
-    send_telegram_message("🧪 <b>【系統測試通知】</b>\n機器人已重新啟動，Telegram 連線完全正常！")
+    send_telegram_message("🧪 <b>【系統測試通知】</b>\n盯盤機器人已成功強行啟動！")
     
     while True:
         try:
@@ -112,9 +100,18 @@ def monitor_loop():
             print(f"❌ 主迴圈捕獲異常: {e}")
         time.sleep(30)
 
+# ================= Web 伺服器 & 強制啟動盯盤 =================
+app = Flask(__name__)
+
+# 直接在 Flask 載入時啟動背景執行緒，無視 Render 的啟動方式
+t = Thread(target=monitor_loop)
+t.daemon = True
+t.start()
+
+@app.route('/')
+def home():
+    return "BTC 15M SMC Monitor is running!"
+
 if __name__ == "__main__":
-    t = Thread(target=monitor_loop)
-    t.daemon = True
-    t.start()
-    
-    run_flask()
+    port = int(os.environ.get("PORT", 10000))
+    app.run(host="0.0.0.0", port=port)
