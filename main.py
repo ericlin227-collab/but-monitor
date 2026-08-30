@@ -2,7 +2,7 @@ import os
 import time
 import requests
 import pandas as pd
-import ccxt
+import yfinance as yf
 from threading import Thread
 from flask import Flask
 
@@ -10,13 +10,12 @@ from flask import Flask
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID")
 
-exchange = ccxt.okx({'enableRateLimit': True})
-SYMBOL = 'BTC/USDT:USDT'
-TIMEFRAME = '15m'
+SYMBOL = "BTC-USD"
+TIMEFRAME = "15m"
 
 last_alert_candle_time = None
 
-# ================= Web 伺服器 (讓 Render 判定 Alive) =================
+# ================= Web 伺服器 (讓 Render 判定 Alive 且不崩潰) =================
 app = Flask(__name__)
 
 @app.route('/')
@@ -41,9 +40,17 @@ def send_telegram_message(message):
 
 # ================= 資料抓取與分析 =================
 def fetch_kline_data():
-    ohlcv = exchange.fetch_ohlcv(SYMBOL, timeframe=TIMEFRAME, limit=100)
-    df = pd.DataFrame(ohlcv, columns=['timestamp', 'open', 'high', 'low', 'close', 'volume'])
-    df['datetime'] = pd.to_datetime(df['timestamp'], unit='ms')
+    ticker = yf.Ticker(SYMBOL)
+    df = ticker.history(period="1d", interval=TIMEFRAME)
+    df.reset_index(inplace=True)
+    df.rename(columns={
+        'Datetime': 'datetime',
+        'Open': 'open',
+        'High': 'high',
+        'Low': 'low',
+        'Close': 'close',
+        'Volume': 'volume'
+    }, inplace=True)
     return df
 
 def check_signal():
@@ -55,7 +62,7 @@ def check_signal():
             return
 
         i = n - 2
-        candle_time = df.iloc[i]['timestamp']
+        candle_time = str(df.iloc[i]['datetime'])
 
         if last_alert_candle_time == candle_time:
             return
@@ -95,7 +102,7 @@ def check_signal():
 # ================= 主監控迴圈 =================
 def monitor_loop():
     print("🚀 BTC 15M SMC 監控系統正式啟動...")
-    send_telegram_message("🧪 <b>【系統測試通知】</b>\nBTC 15M SMC 盯盤機器人已重新部署，Telegram 通知功能完全正常！")
+    send_telegram_message("🧪 <b>【系統測試通知】</b>\n已回復至最原始 yfinance 版本，系統正常運作中！")
     
     while True:
         try:
