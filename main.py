@@ -15,17 +15,41 @@ TIMEFRAME = "15m"
 
 last_alert_candle_time = None
 
-# ================= 訊息推播 =================
-def send_telegram_message(message):
+app = Flask(__name__)
+
+# ================= 測試兼除錯網頁 =================
+@app.route('/')
+def debug_page():
+    # 1. 檢查環境變數
+    token_status = "✅ 有抓到" if TELEGRAM_BOT_TOKEN else "❌ 未設定 (None)"
+    chat_id_status = "✅ 有抓到" if TELEGRAM_CHAT_ID else "❌ 未設定 (None)"
+    
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
-        print("❌ 缺少 Telegram Token 或 Chat ID")
-        return
+        return f"""
+        <h1>❌ 環境變數設定缺失！</h1>
+        <p><b>TELEGRAM_BOT_TOKEN:</b> {token_status}</p>
+        <p><b>TELEGRAM_CHAT_ID:</b> {chat_id_status}</p>
+        <p>👉 請至 Render -> Environment 補上這兩組 Key 與 Value。</p>
+        """
+
+    # 2. 嘗試發送 Telegram 訊息並擷取回應
     url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
-    payload = {"chat_id": TELEGRAM_CHAT_ID, "text": message, "parse_mode": "HTML"}
+    payload = {"chat_id": TELEGRAM_CHAT_ID, "text": "🧪 【網頁除錯測試】Telegram 連線成功！", "parse_mode": "HTML"}
+    
     try:
-        requests.post(url, json=payload, timeout=10)
+        res = requests.post(url, json=payload, timeout=10)
+        res_data = res.json()
+        
+        if res.status_code == 200 and res_data.get("ok"):
+            return "<h1>✅ Telegram 訊息發送成功！請檢查手機。</h1>"
+        else:
+            return f"""
+            <h1>❌ Telegram API 回傳錯誤！</h1>
+            <p><b>HTTP Status:</b> {res.status_code}</p>
+            <p><b>Telegram 回應:</b> {res_data}</p>
+            """
     except Exception as e:
-        print(f"❌ 發送 Telegram 訊息失敗: {e}")
+        return f"<h1>❌ 連線異常:</h1><p>{str(e)}</p>"
 
 # ================= 資料抓取與分析 =================
 def fetch_kline_data():
@@ -81,36 +105,25 @@ def check_signal():
                         f"🏆 <b>TP2 (1:2 止盈):</b> {tp2:.2f}\n\n"
                         f"📲 請開啟 TradingView 確認圖表後於交易所掛單！"
                     )
-                    send_telegram_message(msg)
+                    url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
+                    payload = {"chat_id": TELEGRAM_CHAT_ID, "text": msg, "parse_mode": "HTML"}
+                    requests.post(url, json=payload, timeout=10)
                     last_alert_candle_time = candle_time
-                    print(f"✅ 成功發送 Telegram 訊號 (K線時間: {candle_time})")
 
     except Exception as e:
         print(f"❌ 訊號掃描異常: {e}")
 
-# ================= 主監控迴圈 =================
 def monitor_loop():
-    print("🚀 BTC 15M SMC 監控系統正式啟動...")
-    send_telegram_message("🧪 <b>【系統測試通知】</b>\n盯盤機器人已成功強行啟動！")
-    
     while True:
         try:
             check_signal()
         except Exception as e:
-            print(f"❌ 主迴圈捕獲異常: {e}")
+            print(f"❌ 主迴圈異常: {e}")
         time.sleep(30)
 
-# ================= Web 伺服器 & 強制啟動盯盤 =================
-app = Flask(__name__)
-
-# 直接在 Flask 載入時啟動背景執行緒，無視 Render 的啟動方式
 t = Thread(target=monitor_loop)
 t.daemon = True
 t.start()
-
-@app.route('/')
-def home():
-    return "BTC 15M SMC Monitor is running!"
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 10000))
