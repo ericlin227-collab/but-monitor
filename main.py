@@ -17,39 +17,27 @@ last_alert_candle_time = None
 
 app = Flask(__name__)
 
-# ================= 測試兼除錯網頁 =================
+# 首頁：平時保持乾淨，不會觸發發訊洗版
 @app.route('/')
-def debug_page():
-    # 1. 檢查環境變數
-    token_status = "✅ 有抓到" if TELEGRAM_BOT_TOKEN else "❌ 未設定 (None)"
-    chat_id_status = "✅ 有抓到" if TELEGRAM_CHAT_ID else "❌ 未設定 (None)"
-    
-    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
-        return f"""
-        <h1>❌ 環境變數設定缺失！</h1>
-        <p><b>TELEGRAM_BOT_TOKEN:</b> {token_status}</p>
-        <p><b>TELEGRAM_CHAT_ID:</b> {chat_id_status}</p>
-        <p>👉 請至 Render -> Environment 補上這兩組 Key 與 Value。</p>
-        """
+def home():
+    return "BTC 15M SMC Monitor is running!"
 
-    # 2. 嘗試發送 Telegram 訊息並擷取回應
+# 手動測試網址：想測試時，用手機打開 https://btc-monitor-7u0j.onrender.com/test 就會發送測試訊息
+@app.route('/test')
+def manual_test():
+    send_telegram_message("🧪 <b>【手動連線測試】</b>\n盯盤機器人運作正常！")
+    return "✅ 已成功發送測試訊息至 Telegram！"
+
+# ================= 訊息推播 =================
+def send_telegram_message(message):
+    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
+        return
     url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
-    payload = {"chat_id": TELEGRAM_CHAT_ID, "text": "🧪 【網頁除錯測試】Telegram 連線成功！", "parse_mode": "HTML"}
-    
+    payload = {"chat_id": TELEGRAM_CHAT_ID, "text": message, "parse_mode": "HTML"}
     try:
-        res = requests.post(url, json=payload, timeout=10)
-        res_data = res.json()
-        
-        if res.status_code == 200 and res_data.get("ok"):
-            return "<h1>✅ Telegram 訊息發送成功！請檢查手機。</h1>"
-        else:
-            return f"""
-            <h1>❌ Telegram API 回傳錯誤！</h1>
-            <p><b>HTTP Status:</b> {res.status_code}</p>
-            <p><b>Telegram 回應:</b> {res_data}</p>
-            """
+        requests.post(url, json=payload, timeout=10)
     except Exception as e:
-        return f"<h1>❌ 連線異常:</h1><p>{str(e)}</p>"
+        print(f"❌ 發送 Telegram 訊息失敗: {e}")
 
 # ================= 資料抓取與分析 =================
 def fetch_kline_data():
@@ -105,15 +93,16 @@ def check_signal():
                         f"🏆 <b>TP2 (1:2 止盈):</b> {tp2:.2f}\n\n"
                         f"📲 請開啟 TradingView 確認圖表後於交易所掛單！"
                     )
-                    url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
-                    payload = {"chat_id": TELEGRAM_CHAT_ID, "text": msg, "parse_mode": "HTML"}
-                    requests.post(url, json=payload, timeout=10)
+                    send_telegram_message(msg)
                     last_alert_candle_time = candle_time
+                    print(f"✅ 成功發送 Telegram 訊號 (K線時間: {candle_time})")
 
     except Exception as e:
         print(f"❌ 訊號掃描異常: {e}")
 
+# ================= 主監控迴圈 =================
 def monitor_loop():
+    print("🚀 BTC 15M SMC 監控系統正式啟動...")
     while True:
         try:
             check_signal()
